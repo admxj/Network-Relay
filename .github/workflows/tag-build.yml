@@ -4,7 +4,10 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -43,3 +46,27 @@ jobs:
           name: Network-Relay-${{ matrix.arch }}
           path: Network-Relay-${{ matrix.arch }}.zip
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Network-Relay-*
+          path: packages
+          merge-multiple: true
+      - name: Publish both macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -s packages/Network-Relay-arm64.zip
+          test -s packages/Network-Relay-x86_64.zip
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" packages/Network-Relay-{arm64,x86_64}.zip --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" packages/Network-Relay-{arm64,x86_64}.zip --verify-tag --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi

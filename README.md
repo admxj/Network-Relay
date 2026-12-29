@@ -65,4 +65,4 @@ sudo rm -rf /Library/PrivilegedHelperTools/pw.admxj.networkrelay.routes
 
 ### GitHub Actions 标签构建
 
-在 `master` 提交版本代码后，推送形如 `v1.2.3` 的标签，GitHub Actions 会分别构建 Apple Silicon 和 Intel 版本，并在对应运行的 Artifacts 提供 ZIP。应用版本号取自标签。也可以在 Actions 中手动运行 **Build macOS tag** 验证分支构建。构建产物使用临时签名。
+在 `master` 提交版本代码后，推送形如 `v1.2.3` 的标签，GitHub Actions 会分别构建 Apple Silicon 和 Intel 版本，并在对应运行的 Artifacts 提供 ZIP。两种架构均成功后，同一次运行会把两个 ZIP 发布到该标签的 GitHub Release。应用版本号取自标签。已有标签可通过 **Publish existing tag artifacts** 指定标签和已成功的构建运行 ID，发布该次远程构建的 ZIP。构建产物使用临时签名。
