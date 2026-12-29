@@ -18,6 +18,13 @@ trap 'rm -rf "$TEMP"' EXIT
 OUT="$TEMP/Network Relay.app/Contents"
 mkdir -p "$OUT/MacOS" "$OUT/Resources" "$TEMP/AppIcon.iconset"
 cp Info.plist "$OUT/Info.plist"
+if [[ -n "${NETWORK_RELAY_VERSION:-}" ]]; then
+    if [[ ! "$NETWORK_RELAY_VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+        echo '版本标签格式应为 vMAJOR.MINOR.PATCH' >&2
+        exit 1
+    fi
+    /usr/bin/plutil -replace CFBundleShortVersionString -string "$NETWORK_RELAY_VERSION" "$OUT/Info.plist"
+fi
 /usr/bin/plutil -lint "$OUT/Info.plist"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 ARCH="$(uname -m)"

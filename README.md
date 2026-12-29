@@ -62,3 +62,7 @@ sudo rm -rf /Library/PrivilegedHelperTools/pw.admxj.networkrelay.routes
 ```
 
 移除后，下次激活会重新申请安装授权。更新服务二进制时也可按此流程重新安装。
+
+### GitHub Actions 标签构建
+
+在 `master` 提交版本代码后，推送形如 `v1.2.3` 的标签，GitHub Actions 会分别构建 Apple Silicon 和 Intel 版本，并在对应运行的 Artifacts 提供 ZIP。应用版本号取自标签。也可以在 Actions 中手动运行 **Build macOS tag** 验证分支构建。构建产物使用临时签名。

@@ -1,0 +1,45 @@
+name: Build macOS tag
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Install WireGuard tools
+        run: brew install wireguard-tools
+      - name: Build and package app
+        env:
+          BUILD_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$BUILD_ARCH"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            export NETWORK_RELAY_VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          bash Install.command --build-only
+          codesign --verify --deep --strict 'build/Network Relay.app'
+          ditto -c -k --keepParent 'build/Network Relay.app' "Network-Relay-$BUILD_ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Network-Relay-${{ matrix.arch }}
+          path: Network-Relay-${{ matrix.arch }}.zip
+          if-no-files-found: error
