@@ -8,6 +8,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDe
     private var panel:NSWindow!
     private var item:NSStatusItem!
     private var signal:AnyCancellable?
+    private var checkingForUpdate = false
     func applicationDidFinishLaunching(_ notification:Notification) {
         manager=Manager()
         item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
@@ -37,6 +38,8 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDe
         root.addItem(app);root.addItem(edit)
         let a=NSMenu(title:"Network Relay"),e=NSMenu(title:"编辑")
         app.submenu=a;edit.submenu=e
+        let update = a.addItem(withTitle:"检查更新…",action:#selector(checkForUpdate),keyEquivalent:"")
+        update.target = self
         a.addItem(withTitle:"关闭窗口",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         a.addItem(withTitle:"退出 Network Relay",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         for (name,sel,key) in [("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")] {
@@ -99,7 +102,38 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDe
             if pf.profiles.isEmpty { menu.addItem(withTitle:"尚未导入隧道",action:nil,keyEquivalent:"") }
         }
         menu.addItem(.separator())
+        add("检查更新…",#selector(checkForUpdate)).isEnabled = !checkingForUpdate
         _ = add("退出 Network Relay",#selector(quit))
+    }
+    @objc private func checkForUpdate() {
+        guard !checkingForUpdate else { return }
+        checkingForUpdate = true
+        let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.0.0"
+        Task { @MainActor in
+            defer { checkingForUpdate = false }
+            let alert = NSAlert()
+            var download: URL?
+            do {
+                let release = try await AppRelease.latest()
+                if release.version.compare(current,options:.numeric) == .orderedDescending {
+                    alert.messageText = "发现新版本 \(release.version)"
+                    alert.informativeText = "当前版本 \(current)。"
+                    download = release.download
+                    alert.addButton(withTitle:"下载 ZIP")
+                    alert.addButton(withTitle:"稍后")
+                } else {
+                    alert.messageText = "当前已是最新版本"
+                    alert.informativeText = "当前版本 \(current)。"
+                }
+            } catch {
+                alert.messageText = "无法检查更新"
+                alert.informativeText = error.localizedDescription
+            }
+            NSApp.activate(ignoringOtherApps:true)
+            if alert.runModal() == .alertFirstButtonReturn, let download {
+                NSWorkspace.shared.open(download)
+            }
+        }
     }
     @objc func startTunnel(_ entry:NSMenuItem) {
         guard let profile = entry.representedObject as? URL else { return }
@@ -128,6 +162,42 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDe
         return .terminateLater
     }
 }
+private struct AppRelease: Decodable {
+    struct Asset: Decodable {
+        let name: String
+    }
+    let tag_name: String
+    let assets: [Asset]
+    var version: String { String(tag_name.dropFirst()) }
+
+    static let repository = "admxj/Network-Relay"
+    static var package: String {
+        #if arch(arm64)
+        return "Network-Relay-arm64.zip"
+        #else
+        return "Network-Relay-x86_64.zip"
+        #endif
+    }
+
+    var download: URL? {
+        URL(string:"https://github.com/\(Self.repository)/releases/download/\(tag_name)/\(Self.package)")
+    }
+
+    static func latest() async throws -> AppRelease {
+        let endpoint = URL(string:"https://api.github.com/repos/\(repository)/releases/latest")!
+        let (data,response) = try await URLSession.shared.data(for:URLRequest(url:endpoint,timeoutInterval:15))
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        let release = try JSONDecoder().decode(Self.self,from:data)
+        guard release.tag_name.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#,options:.regularExpression) != nil,
+              release.assets.contains(where:{ $0.name == package }) else {
+            throw TunnelError("最新 Release 缺少有效的版本号或当前架构的 ZIP。")
+        }
+        return release
+    }
+}
+
 @main
 struct NetworkRelay {
     static func main() {
