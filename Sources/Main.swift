@@ -162,13 +162,9 @@ final class AppDelegate:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDe
         return .terminateLater
     }
 }
-private struct AppRelease: Decodable {
-    struct Asset: Decodable {
-        let name: String
-    }
-    let tag_name: String
-    let assets: [Asset]
-    var version: String { String(tag_name.dropFirst()) }
+private struct AppRelease {
+    let version: String
+    let download: URL
 
     static let repository = "admxj/Network-Relay"
     static var package: String {
@@ -179,22 +175,23 @@ private struct AppRelease: Decodable {
         #endif
     }
 
-    var download: URL? {
-        URL(string:"https://github.com/\(Self.repository)/releases/download/\(tag_name)/\(Self.package)")
-    }
-
     static func latest() async throws -> AppRelease {
-        let endpoint = URL(string:"https://api.github.com/repos/\(repository)/releases/latest")!
-        let (data,response) = try await URLSession.shared.data(for:URLRequest(url:endpoint,timeoutInterval:15))
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
+        let endpoint = URL(string:"https://github.com/\(repository)/releases/latest")!
+        var request = URLRequest(url:endpoint,timeoutInterval:15)
+        request.httpMethod = "HEAD"
+        let (_,response) = try await URLSession.shared.data(for:request)
+        let prefix = "/\(repository)/releases/tag/"
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let location = http.url, location.host == "github.com",
+              location.path.hasPrefix(prefix) else {
+            throw TunnelError("无法读取 GitHub 的最新 Release，请稍后重试。")
         }
-        let release = try JSONDecoder().decode(Self.self,from:data)
-        guard release.tag_name.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#,options:.regularExpression) != nil,
-              release.assets.contains(where:{ $0.name == package }) else {
-            throw TunnelError("最新 Release 缺少有效的版本号或当前架构的 ZIP。")
+        let tag = String(location.path.dropFirst(prefix.count))
+        guard tag.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#,options:.regularExpression) != nil,
+              let download = URL(string:"https://github.com/\(repository)/releases/download/\(tag)/\(package)") else {
+            throw TunnelError("GitHub Release 的版本号格式无效。")
         }
-        return release
+        return AppRelease(version:String(tag.dropFirst()),download:download)
     }
 }
 
