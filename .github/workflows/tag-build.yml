@@ -36,11 +36,17 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
-      - name: Install WireGuard tools
+      - name: Build WireGuard tools
         timeout-minutes: 5
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: brew install wireguard-tools
+        run: |
+          version=1.0.20260223
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 45 \
+            "https://codeload.github.com/WireGuard/wireguard-tools/tar.gz/refs/tags/v$version" -o wireguard-tools.tgz
+          echo '859f8af03702db5e5c43f8ece77f5ebef40a2f4627c3e03997a031d4940ea9bc  wireguard-tools.tgz' | shasum -a 256 -c
+          tar -xzf wireguard-tools.tgz
+          make -C "wireguard-tools-$version/src" wg
+          echo "$RUNNER_TEMP/wireguard-tools-$version/src" >> "$GITHUB_PATH"
       - name: Build and package app
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
