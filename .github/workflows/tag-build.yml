@@ -4,9 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -24,20 +30,24 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
           cache: false
       - name: Install WireGuard tools
+        timeout-minutes: 5
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: brew install wireguard-tools
       - name: Build and package app
         env:
+          TAG: ${{ inputs.tag || github.ref_name }}
           BUILD_ARCH: ${{ matrix.arch }}
         run: |
           test "$(uname -m)" = "$BUILD_ARCH"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            export NETWORK_RELAY_VERSION="${GITHUB_REF_NAME#v}"
-          fi
+          export NETWORK_RELAY_VERSION="${TAG#v}"
           bash Install.command --build-only
           codesign --verify --deep --strict 'build/Network Relay.app'
           ditto -c -k --keepParent 'build/Network Relay.app' "Network-Relay-$BUILD_ARCH.zip"
@@ -61,7 +71,7 @@ jobs:
       - name: Publish both macOS packages
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           test -s packages/Network-Relay-arm64.zip
           test -s packages/Network-Relay-x86_64.zip
